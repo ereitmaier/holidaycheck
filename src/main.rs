@@ -1,159 +1,172 @@
-use chrono::{DateTime, Datelike, Duration, Local, NaiveDate};
+use chrono::{Datelike, Duration, Local, NaiveDate, Weekday};
+use std::collections::HashMap;
+use std::env;
+use std::process;
 
-// Process a year
-//
-
-#[derive(Debug)]
-struct PublicHoliday {
-    name: String,
-    date: NaiveDate,
-}
+type HolidayMap = HashMap<NaiveDate, Vec<&'static str>>;
 
 fn calculate_easter(year: i32) -> NaiveDate {
-    let aa = year % 19;
-    let bb = year / 100;
-    let cc = year % 100;
-    let dd = bb / 4;
-    let ee = bb % 4;
-    let gg = ((8 * bb) + 13) / 25;
-    let hh = ((19 * aa) + bb - dd - gg + 15) % 30;
-    let ii = cc / 4;
-    let kk = cc % 4;
-    let ll = (32 + (2 * ee) + (2 * ii) - hh - kk) % 7;
-    let mm = (aa + (11 * hh) + (19 * ll)) / 433;
-    let month = ((hh + ll - (7 * mm) + 90) / 25).wrapping_abs();
-    let day = ((hh + ll - (7 * mm) + (33 * month) + 19) % 32).wrapping_abs();
-    NaiveDate::from_ymd(year, month as u32, day as u32)
+    let a = year % 19;
+    let b = year / 100;
+    let c = year % 100;
+    let d = b / 4;
+    let e = b % 4;
+    let g = (8 * b + 13) / 25;
+    let h = (19 * a + b - d - g + 15) % 30;
+    let i = c / 4;
+    let k = c % 4;
+    let l = (32 + 2 * e + 2 * i - h - k) % 7;
+    let m = (a + 11 * h + 19 * l) / 433;
+    let month = (h + l - 7 * m + 90) / 25;
+    let day = (h + l - 7 * m + 33 * month + 19) % 32;
+
+    NaiveDate::from_ymd_opt(year, month as u32, day as u32)
+        .expect("Ongeldige Paasdatum berekend")
 }
 
 fn is_weekend(date: NaiveDate) -> bool {
-    date.weekday().number_from_monday() > 5
+    matches!(date.weekday(), Weekday::Sat | Weekday::Sun)
 }
 
-fn is_public_holiday(holidays: &[PublicHoliday], date: NaiveDate) -> bool {
-    for p in holidays {
-        if p.date == date {
-            return true;
-        }
+fn get_holidays(year: i32) -> HolidayMap {
+    let pasen = calculate_easter(year);
+    let ymd = |m, d| NaiveDate::from_ymd_opt(year, m, d).unwrap();
+
+    // Koningsdag wordt op 26 april gevierd als 27 april op een zondag valt
+    let mut koningsdag = ymd(4, 27);
+    if koningsdag.weekday() == Weekday::Sun {
+        koningsdag -= Duration::days(1);
     }
-    false
-}
 
-fn public_holiday(holidays: &[PublicHoliday], date: NaiveDate) -> Option<&PublicHoliday> {
-    let mut found: Option<&PublicHoliday> = None;
-    for p in holidays {
-        if p.date == date {
-            found = Some(p);
-            break;
-        }
-    }
-    found
-}
-
-fn calc_pub(year: i32) -> Vec<PublicHoliday> {
-    let pasen: NaiveDate = calculate_easter(year);
-    let v: Vec<PublicHoliday> = vec![
-        PublicHoliday {
-            name: "Eerste Paasdag".to_string(),
-            date: pasen,
-        },
-        PublicHoliday {
-            name: "Nieuwjaarsdag".to_string(),
-            date: NaiveDate::from_ymd(year, 1, 1),
-        },
-        PublicHoliday {
-            name: "Goede Vrijdag".to_string(),
-            date: (pasen - Duration::days(2)),
-        },
-        PublicHoliday {
-            name: "Tweede Paasdag".to_string(),
-            date: (pasen + Duration::days(1)),
-        },
-        PublicHoliday {
-            name: "Koningsdag".to_string(),
-            date: NaiveDate::from_ymd(year, 4, 27),
-        },
-        PublicHoliday {
-            name: "Bevrijdingsdag".to_string(),
-            date: NaiveDate::from_ymd(year, 5, 5),
-        },
-        PublicHoliday {
-            name: "Hemelvaartsdag".to_string(),
-            date: pasen + Duration::days(39),
-        },
-        PublicHoliday {
-            name: "Eerste Pinksterdag".to_string(),
-            date: pasen + Duration::days(49),
-        },
-        PublicHoliday {
-            name: "Tweede Pinksterdag".to_string(),
-            date: pasen + Duration::days(50),
-        },
-        PublicHoliday {
-            name: "Eerste Kerstdag".to_string(),
-            date: NaiveDate::from_ymd(year, 12, 25),
-        },
-        PublicHoliday {
-            name: "Tweede Kerstdag".to_string(),
-            date: NaiveDate::from_ymd(year, 12, 26),
-        },
+    let entries = [
+        (ymd(1, 1), "Nieuwjaarsdag"),
+        (pasen - Duration::days(2), "Goede Vrijdag"),
+        (pasen, "Eerste Paasdag"),
+        (pasen + Duration::days(1), "Tweede Paasdag"),
+        (koningsdag, "Koningsdag"),
+        (ymd(5, 5), "Bevrijdingsdag"),
+        (pasen + Duration::days(39), "Hemelvaartsdag"),
+        (pasen + Duration::days(49), "Eerste Pinksterdag"),
+        (pasen + Duration::days(50), "Tweede Pinksterdag"),
+        (ymd(12, 25), "Eerste Kerstdag"),
+        (ymd(12, 26), "Tweede Kerstdag"),
     ];
-    v
-}
 
-fn is_leap(year: i32) -> bool {
-    let factor = |x| year % x == 0;
-    factor(4) && (!factor(100) || factor(400))
-}
-
-fn year_days(year: i32) -> i32 {
-    match is_leap(year) {
-        true => 366,
-        false => 365,
+    let mut holidays: HolidayMap = HashMap::with_capacity(entries.len());
+    for (date, name) in entries {
+        holidays.entry(date).or_default().push(name);
     }
+    holidays
 }
 
-fn make_day(year_holidays: &Vec<PublicHoliday>, curdate: NaiveDate) {
-    println!("Today Overview");
-    print!("{} ", &curdate);
+fn print_day(holidays: &HolidayMap, date: NaiveDate) {
+    print!("{date}");
 
-    if is_public_holiday(&year_holidays, curdate) {
-        match public_holiday(&year_holidays, curdate) {
-            Some(x) => print!("| {} ", x.name),
-            None => print!("Nah"),
-        }
+    if let Some(names) = holidays.get(&date) {
+        print!(" | {}", names.join(", "));
     }
-    if is_weekend(curdate) {
-        print!("| Weekend")
+    if is_weekend(date) {
+        print!(" | Weekend");
     }
     println!();
 }
 
-fn make_calendar(year_holidays: &Vec<PublicHoliday>, year: i32) {
-    let mut my_date = NaiveDate::from_ymd(year, 1, 1);
-    println!("Year Overview");
-    for _i in 0..year_days(my_date.year()) {
-        print!("{} ", &my_date);
-        if is_public_holiday(&year_holidays, my_date) {
-            match public_holiday(&year_holidays, my_date) {
-                Some(x) => print!("| {} ", x.name),
-                None => print!("Nah"),
-            }
-        }
-        if is_weekend(my_date) {
-            print!("| Weekend")
-        }
-        println!();
-        my_date += Duration::days(1);
+fn print_calendar(holidays: &HolidayMap, year: i32) {
+    println!("Year Overview ({year})");
+    let start = NaiveDate::from_ymd_opt(year, 1, 1).unwrap();
+
+    for date in start.iter_days().take_while(|d| d.year() == year) {
+        print_day(holidays, date);
+    }
+}
+
+fn parse_year_arg(args: &[String], default_year: i32) -> Result<i32, String> {
+    match args.get(1) {
+        Some(arg) => arg
+            .parse::<i32>()
+            .map_err(|_| format!("Ongeldig jaartal '{arg}'. Gebruik bijv.: {} 2027", args[0])),
+        None => Ok(default_year),
     }
 }
 
 fn main() {
-    let now: DateTime<Local> = Local::now();
-    let year = 2024;
-    let v: Vec<PublicHoliday> = calc_pub(year);
-    let curdate = NaiveDate::from_ymd(now.year(), now.month(), now.day());
+    let curdate = Local::now().naive_local().date();
+    let args: Vec<String> = env::args().collect();
 
-    make_day(&v, curdate);
-    make_calendar(&v, year);
+    let year = match parse_year_arg(&args, curdate.year()) {
+        Ok(y) => y,
+        Err(msg) => {
+            eprintln!("Fout: {msg}");
+            process::exit(1);
+        }
+    };
+
+    // Voor 'Today Overview' gebruiken we de feestdagen van het huidige jaar,
+    // ook als je een ander jaar opvraagt voor het jaaroverzicht.
+    let today_holidays = if year == curdate.year() {
+        None
+    } else {
+        Some(get_holidays(curdate.year()))
+    };
+    let year_holidays = get_holidays(year);
+
+    println!("Today Overview");
+    print_day(today_holidays.as_ref().unwrap_or(&year_holidays), curdate);
+    println!();
+    print_calendar(&year_holidays, year);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_calculate_easter() {
+        assert_eq!(calculate_easter(2024), NaiveDate::from_ymd_opt(2024, 3, 31).unwrap());
+        assert_eq!(calculate_easter(2025), NaiveDate::from_ymd_opt(2025, 4, 20).unwrap());
+        assert_eq!(calculate_easter(2026), NaiveDate::from_ymd_opt(2026, 4, 5).unwrap());
+        assert_eq!(calculate_easter(2035), NaiveDate::from_ymd_opt(2035, 3, 25).unwrap());
+    }
+
+    #[test]
+    fn test_shifted_koningsdag_2025() {
+        let holidays = get_holidays(2025);
+        let april_26 = NaiveDate::from_ymd_opt(2025, 4, 26).unwrap();
+        let april_27 = NaiveDate::from_ymd_opt(2025, 4, 27).unwrap();
+
+        assert_eq!(holidays.get(&april_26), Some(&vec!["Koningsdag"]));
+        assert_eq!(holidays.get(&april_27), None);
+    }
+
+    #[test]
+    fn test_regular_koningsdag_2026() {
+        let holidays = get_holidays(2026);
+        let april_27 = NaiveDate::from_ymd_opt(2026, 4, 27).unwrap();
+
+        assert_eq!(holidays.get(&april_27), Some(&vec!["Koningsdag"]));
+    }
+
+    #[test]
+    fn test_overlapping_holidays_2016() {
+        let holidays = get_holidays(2016);
+        let may_5 = NaiveDate::from_ymd_opt(2016, 5, 5).unwrap();
+
+        assert_eq!(calculate_easter(2016), NaiveDate::from_ymd_opt(2016, 3, 27).unwrap());
+        assert_eq!(
+            holidays.get(&may_5),
+            Some(&vec!["Bevrijdingsdag", "Hemelvaartsdag"])
+        );
+    }
+
+    #[test]
+    fn test_parse_year_arg() {
+        let no_args = vec!["holidaycheck".to_string()];
+        assert_eq!(parse_year_arg(&no_args, 2026), Ok(2026));
+
+        let valid_arg = vec!["holidaycheck".to_string(), "2030".to_string()];
+        assert_eq!(parse_year_arg(&valid_arg, 2026), Ok(2030));
+
+        let invalid_arg = vec!["holidaycheck".to_string(), "geen_jaar".to_string()];
+        assert!(parse_year_arg(&invalid_arg, 2026).is_err());
+    }
 }
